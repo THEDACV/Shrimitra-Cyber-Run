@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Shrimitra Cyber Runner</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      body {
+        overflow: hidden;
+        touch-action: manipulation;
+        font-family: "Courier New", monospace;
+        background: #000;
+        height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+
+      #game-container {
+        position: relative;
+        width: 100%;
+        height: 100vh;
+        max-width: 500px;
+        max-height: 1000px;
+        overflow: hidden;
+        background: #111;
+      }
+
+      #game-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      #ui-container {
+        position: absolute;
+        top: 10px;
+        left: 0;
+        width: 100%;
+        padding: 0 15px;
+        display: flex;
+        justify-content: space-between;
+        z-index: 10;
+      }
+
+      .ui-element {
+        color: #fff;
+        font-size: 18px;
+        text-shadow: 0 0 5px #0ff;
+        padding: 5px 10px;
+        background: rgba(0, 0, 0, 0.5);
+        border-radius: 5px;
+      }
+
+      #start-screen,
+      #game-over-screen {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background: rgba(0, 0, 0, 0.8);
+        z-index: 20;
+        color: #fff;
+        text-align: center;
+      }
+
+      #game-over-screen {
+        display: none;
+      }
+
+      h1 {
+        font-size: 2.5rem;
+        margin-bottom: 20px;
+        color: #0ff;
+        text-shadow: 0 0 10px #0ff;
+      }
+
+      button {
+        background: rgba(0, 255, 255, 0.2);
+        color: #0ff;
+        border: 2px solid #0ff;
+        padding: 12px 30px;
+        font-size: 1.2rem;
+        margin-top: 20px;
+        border-radius: 5px;
+        cursor: pointer;
+        font-family: "Courier New", monospace;
+      }
+
+      button:active {
+        background: rgba(0, 255, 255, 0.4);
+      }
+
+      .instructions {
+        margin-top: 20px;
+        padding: 0 20px;
+        color: #aaa;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game-container">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="ui-container">
+        <div id="score-display" class="ui-element">SCORE: 0</div>
+        <div id="coin-display" class="ui-element">COINS: 0</div>
+      </div>
+
+      <div id="start-screen">
+        <h1>Shrimitra CYBER RUNNER</h1>
+        <button id="start-button">START</button>
+        <div class="instructions">
+          Tap or press SPACE to jump<br />
+          Collect coins for bonus points
+        </div>
+      </div>
+
+      <div id="game-over-screen">
+        <h1>GAME OVER</h1>
+        <div id="final-score" style="font-size: 1.5rem">SCORE: 0</div>
+        <div id="final-coins" style="font-size: 1.5rem; margin-bottom: 20px">
+          COINS: 0
+        </div>
+        <button id="restart-button">PLAY AGAIN</button>
+      </div>
+    </div>
+
+    <script>
+      // Game elements
+      const canvas = document.getElementById("game-canvas");
+      const ctx = canvas.getContext("2d");
+      const startScreen = document.getElementById("start-screen");
+      const gameOverScreen = document.getElementById("game-over-screen");
+      const startButton = document.getElementById("start-button");
+      const restartButton = document.getElementById("restart-button");
+      const scoreDisplay = document.getElementById("score-display");
+      const coinDisplay = document.getElementById("coin-display");
+      const finalScoreDisplay = document.getElementById("final-score");
+      const finalCoinsDisplay = document.getElementById("final-coins");
+
+      // Game variables
+      let gameRunning = false;
+      let score = 0;
+      let coins = 0;
+      let highScore = 0;
+      let gameSpeed = 5;
+      let gravity = 0.5;
+      let obstacles = [];
+      let coinsArray = [];
+      let particles = [];
+      let animationId;
+      let lastObstacleTime = 0;
+      let obstacleInterval = 2000;
+      let lastCoinTime = 0;
+      let coinInterval = 2500;
+      let lastTime = 0;
+
+      // Player object
+      const player = {
+        x: 50,
+        y: 0,
+        width: 40,
+        height: 60,
+        velocityY: 0,
+        jumping: false,
+
+        init: function () {
+          this.y = canvas.height - this.height - 10;
+          this.velocityY = 0;
+          this.jumping = false;
+        },
+
+        update: function () {
+          // Apply gravity
+          this.velocityY += gravity;
+          this.y += this.velocityY;
+
+          // Ground collision
+          if (this.y > canvas.height - this.height) {
+            this.y = canvas.height - this.height;
+            this.velocityY = 0;
+            this.jumping = false;
+          }
+
+          // Draw player (simple rectangle)
+          ctx.fillStyle = "#0ff";
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+        },
+
+        jump: function () {
+          if (!this.jumping) {
+            this.velocityY = -12;
+            this.jumping = true;
+
+            // Jump particles
+            createParticles(
+              this.x + this.width / 2,
+              this.y + this.height,
+              10,
+              "#0ff"
+            );
+          }
+        },
+      };
+
+      // Obstacle constructor
+      function Obstacle() {
+        this.width = 25 + Math.random() * 15;
+        this.height = 40 + Math.random() * 60;
+        this.x = canvas.width;
+        this.y = canvas.height - this.height;
+        this.passed = false;
+
+        this.update = function () {
+          this.x -= gameSpeed;
+
+          // Draw obstacle
+          ctx.fillStyle = "#f00";
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+        };
+
+        this.collide = function () {
+          return (
+            player.x < this.x + this.width &&
+            player.x + player.width > this.x &&
+            player.y < this.y + this.height &&
+            player.y + player.height > this.y
+          );
+        };
+      }
+
+      // Coin constructor
+      function Coin() {
+        this.radius = 15;
+        this.x = canvas.width + this.radius;
+        this.y = canvas.height - 100 - Math.random() * 300;
+        this.collected = false;
+
+        this.update = function () {
+          this.x -= gameSpeed;
+
+          // Draw coin
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+          ctx.fillStyle = "#ff0";
+          ctx.fill();
+
+          // Coin shine
+          ctx.beginPath();
+          ctx.arc(
+            this.x + this.radius / 3,
+            this.y - this.radius / 3,
+            this.radius / 4,
+            0,
+            Math.PI * 2
+          );
+          ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+          ctx.fill();
+        };
+
+        this.checkCollection = function () {
+          if (!this.collected) {
+            const dx = player.x + player.width / 2 - this.x;
+            const dy = player.y + player.height / 2 - this.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance < this.radius + player.width / 2) {
+              this.collected = true;
+              coins++;
+              coinDisplay.textContent = `COINS: ${coins}`;
+
+              // Collection particles
+              createParticles(this.x, this.y, 15, "#ff0");
+              return true;
+            }
+          }
+          return false;
+        };
+      }
+
+      // Particle constructor
+      function createParticles(x, y, count, color) {
+        for (let i = 0; i < count; i++) {
+          particles.push({
+            x: x,
+            y: y,
+            size: Math.random() * 4 + 2,
+            speedX: Math.random() * 6 - 3,
+            speedY: Math.random() * 6 - 3,
+            color: color,
+            life: 30 + Math.random() * 50,
+          });
+        }
+      }
+
+      // Update particles
+      function updateParticles() {
+        for (let i = 0; i < particles.length; i++) {
+          particles[i].x += particles[i].speedX;
+          particles[i].y += particles[i].speedY;
+          particles[i].life--;
+
+          ctx.globalAlpha = particles[i].life / 100;
+          ctx.fillStyle = particles[i].color;
+          ctx.beginPath();
+          ctx.arc(
+            particles[i].x,
+            particles[i].y,
+            particles[i].size,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+
+          if (particles[i].life <= 0) {
+            particles.splice(i, 1);
+            i--;
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // Draw background
+      function drawBackground() {
+        // Solid black background
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Ground line
+        ctx.strokeStyle = "rgba(0, 255, 255, 0.3)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height - 5);
+        ctx.lineTo(canvas.width, canvas.height - 5);
+        ctx.stroke();
+      }
+
+      // Check collisions
+      function checkCollisions() {
+        // Obstacles
+        for (let i = 0; i < obstacles.length; i++) {
+          if (obstacles[i].collide()) {
+            gameOver();
+            return;
+          }
+
+          // Score when passing obstacles
+          if (
+            !obstacles[i].passed &&
+            obstacles[i].x + obstacles[i].width < player.x
+          ) {
+            obstacles[i].passed = true;
+            score++;
+            scoreDisplay.textContent = `SCORE: ${score}`;
+
+            // Slightly increase speed
+            gameSpeed += 0.03;
+          }
+        }
+
+        // Coins
+        for (let i = 0; i < coinsArray.length; i++) {
+          if (coinsArray[i].checkCollection()) {
+            coinsArray.splice(i, 1);
+            i--;
+          } else if (coinsArray[i].x + coinsArray[i].radius < 0) {
+            coinsArray.splice(i, 1);
+            i--;
+          }
+        }
+      }
+
+      // Game over
+      function gameOver() {
+        gameRunning = false;
+        cancelAnimationFrame(animationId);
+
+        // Show game over screen
+        gameOverScreen.style.display = "flex";
+        finalScoreDisplay.textContent = `SCORE: ${score}`;
+        finalCoinsDisplay.textContent = `COINS: ${coins}`;
+
+        // Update high score
+        if (score > highScore) {
+          highScore = score;
+          finalScoreDisplay.textContent += ` (HIGH SCORE)`;
+        }
+
+        // Explosion effect
+        createParticles(
+          player.x + player.width / 2,
+          player.y + player.height / 2,
+          30,
+          "#f00"
+        );
+      }
+
+      // Game loop
+      function gameLoop(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        const deltaTime = timestamp - lastTime;
+        lastTime = timestamp;
+
+        // Clear canvas
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw background
+        drawBackground();
+
+        // Update and draw player
+        player.update();
+
+        // Create new obstacles
+        if (timestamp - lastObstacleTime > obstacleInterval / (gameSpeed / 5)) {
+          obstacles.push(new Obstacle());
+          lastObstacleTime = timestamp;
+          obstacleInterval = 1500 + Math.random() * 1500;
+        }
+
+        // Create new coins
+        if (timestamp - lastCoinTime > coinInterval / (gameSpeed / 5)) {
+          coinsArray.push(new Coin());
+          lastCoinTime = timestamp;
+          coinInterval = 2000 + Math.random() * 2000;
+        }
+
+        // Update and draw obstacles
+        for (let i = 0; i < obstacles.length; i++) {
+          obstacles[i].update();
+
+          // Remove off-screen obstacles
+          if (obstacles[i].x + obstacles[i].width < 0) {
+            obstacles.splice(i, 1);
+            i--;
+          }
+        }
+
+        // Update and draw coins
+        for (let i = 0; i < coinsArray.length; i++) {
+          coinsArray[i].update();
+        }
+
+        // Update particles
+        updateParticles();
+
+        // Check collisions
+        checkCollisions();
+
+        // Continue game loop
+        if (gameRunning) {
+          animationId = requestAnimationFrame(gameLoop);
+        }
+      }
+
+      // Start game
+      function startGame() {
+        // Reset game state
+        gameRunning = true;
+        score = 0;
+        coins = 0;
+        gameSpeed = 5;
+        obstacles = [];
+        coinsArray = [];
+        particles = [];
+        player.init();
+
+        // Hide screens
+        startScreen.style.display = "none";
+        gameOverScreen.style.display = "none";
+
+        // Update UI
+        scoreDisplay.textContent = "SCORE: 0";
+        coinDisplay.textContent = "COINS: 0";
+
+        // Start game loop
+        lastTime = 0;
+        animationId = requestAnimationFrame(gameLoop);
+      }
+
+      // Initialize canvas size
+      function resizeCanvas() {
+        const container = document.getElementById("game-container");
+        canvas.width = container.clientWidth;
+        canvas.height = container.clientHeight;
+        player.init();
+      }
+
+      // Event listeners
+      startButton.addEventListener("click", startGame);
+      restartButton.addEventListener("click", startGame);
+
+      // Keyboard controls
+      document.addEventListener("keydown", function (e) {
+        if (
+          (e.code === "Space" || e.key === " " || e.key === "ArrowUp") &&
+          gameRunning
+        ) {
+          e.preventDefault();
+          player.jump();
+        }
+
+        // Start game with space/up if on start screen
+        if (
+          (e.code === "Space" || e.key === " " || e.key === "ArrowUp") &&
+          startScreen.style.display !== "none"
+        ) {
+          startGame();
+        }
+      });
+
+      // Touch controls
+      canvas.addEventListener("touchstart", function (e) {
+        if (gameRunning) {
+          e.preventDefault();
+          player.jump();
+        } else if (
+          startScreen.style.display !== "none" ||
+          gameOverScreen.style.display !== "none"
+        ) {
+          startGame();
+        }
+      });
+
+      // Handle resize
+      window.addEventListener("resize", resizeCanvas);
+      window.addEventListener("load", resizeCanvas);
+    </script>
+  </body>
+</html>
